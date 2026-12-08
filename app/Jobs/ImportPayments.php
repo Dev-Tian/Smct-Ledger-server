@@ -131,7 +131,7 @@ class ImportPayments implements ShouldQueue
                             'document_number'               =>  $item["document_number"],
                             'or_number'                     =>  $item["or_number"],
                             'amount'                        =>  $item["maximum_of_amount"],
-                            'isrebatable'                   => in_array(
+                            'isrebatable'                   =>  in_array(
                                                                     strtolower(trim((string) $item['eligible_for_rebate'])),
                                                                     ['yes', '1'],
                                                                     true
@@ -149,7 +149,6 @@ class ImportPayments implements ShouldQueue
 
         if(!empty($payments))
         {
-
             $payments = collect($payments)
                         ->unique('document_number')
                         ->values()

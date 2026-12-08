@@ -16,8 +16,11 @@ return new class extends Migration
             $table->id();
             $table->foreignIdFor(Location::class,   'location_id')->constrained()->cascadeOnDelete() ;
             $table->string('internal_id');
-            $table->string('customer_name');
-            $table->string('so_number')->unique();
+            $table->string('customer_fname');
+            $table->string('customer_mname')->nullable();
+            $table->string('customer_lname');
+            $table->string('so_internal_id')->unique();
+            $table->string('so_number');
             $table->date('purchase_date');
             $table->date('first_due_date');
             $table->integer('term');
