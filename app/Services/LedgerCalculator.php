@@ -172,7 +172,7 @@ class LedgerCalculator
                 $i['int_paid']    += $intApply;    // idugang ang interest nga nabayran
                 $i['prin_paid']   += $prinApply;   // idugang ang principal nga nabayran
                 $i['rebate']      += $rebApply;    // idugang ang rebate
-                $i['months_late']    = $monthsLateAtPayment;        // hinumdomi ang bulan nga late
+                $i['months_late']    = $monthsLateAtPayment;        // hinumdomi ang bulan nga late.
 
                 // I-record sa Payment Breakdown (kung naay na-apply)
                 if ($total > 0) {

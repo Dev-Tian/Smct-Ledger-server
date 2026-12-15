@@ -18,7 +18,7 @@ class InstallmentController extends Controller
     {
         return response()->json(
             [
-                'locations' =>  Installment::get(['id','so_number'])
+                'locations' =>  Installment::get(['id','so_internal_id'])
             ]
             ,200
         );
@@ -37,9 +37,12 @@ class InstallmentController extends Controller
                                                 'id',
                                                 'location_id',
                                                 'internal_id',
-                                                'customer_name',
+                                                'customer_fname',
+                                                'customer_mname',
+                                                'customer_lname',
                                                 'purchase_date',
                                                 'so_number',
+                                                'so_internal_id',
                                             ]
                                         );
         return response()->json(
@@ -65,11 +68,11 @@ class InstallmentController extends Controller
     {
         $request->validate(
             [
-                'rows'                      => ['required', 'array'],
-                'rows.*.sales_order_no'     => ['required']
+                'rows'                                  => ['required', 'array'],
+                'rows.*.sales_order_no_internal_id'     => ['required']
             ],
             [
-                'rows.*.sales_order_no.required'    =>  'SO number is required for each accounts.PLease check the uploaded file'
+                'rows.*.sales_order_no_internal_id.required'    =>  'SO internal id is required for each accounts.PLease check the uploaded file'
             ]
         );
 

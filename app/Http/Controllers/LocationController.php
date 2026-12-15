@@ -79,7 +79,7 @@ class LocationController extends Controller
             [
                 'message'   =>   $location->load(
                                             [
-                                                'installments'  =>  fn($q)  =>  $q->select(['id','location_id','internal_id', 'customer_name', 'so_number', 'purchase_date'])
+                                                'installments'  =>  fn($q)  =>  $q->select(['id','location_id','internal_id', 'customer_fname', 'customer_mname', 'customer_lname', 'so_number', 'purchase_date'])
                                             ]
                                         )
             ]

@@ -42,9 +42,12 @@ class ImportInstallments implements ShouldQueue
 
         $requiredFields = [
             'internal_id',
-            'customer_name',
+            'first_name',
+            // 'middle_name',
+            'last_name',
             'date_of_purchase',
             'first_due_date',
+            'sales_order_no',
             'term',
             'monthly_installment',
             'monthly_principal',
@@ -70,7 +73,7 @@ class ImportInstallments implements ShouldQueue
             if (!empty($dataMissing)) {
                 $fields = implode(', ', $dataMissing);
 
-                $missingRows[] = "Unable to generate an installment for {$item['sales_order_no']} due to missing required fields: {$fields}.";
+                $missingRows[] = "Unable to generate an installment for {$item['sales_order_no_internal_id']} due to missing required fields: {$fields}.";
             } else {
 
                 $location = Location::firstOrCreate(
@@ -83,19 +86,26 @@ class ImportInstallments implements ShouldQueue
                 );
 
                 $soNumber = str_replace('Sales Order #','', $item['sales_order_no']);
+                $middleName = isset($item['middle_name']) ? $item['middle_name'] : null;
                 $isLedgerExist = Installment::where(
                                     fn($q)
                                     =>
                                     $q->where('so_number', $soNumber)
-                                    ->where('customer_name', $item['customer_name'])
+                                    ->where('so_internal_id', $item['sales_order_no_internal_id'])
+                                    ->where('customer_fname', $item['first_name'])
+                                    ->where('customer_mname', $middleName)
+                                    ->where('customer_lname', $item['last_name'])
                                 )->exists();
 
                 if(!$isLedgerExist){
                     $installments[] = [
                         'location_id'                   =>  $location->id,
                         'internal_id'                   =>  $item['internal_id'],
-                        'customer_name'                 =>  $item['customer_name'],
-                        'so_number'                     =>  str_replace('Sales Order #','', $item['sales_order_no']),
+                        'customer_fname'                =>  $item['first_name'],
+                        'customer_mname'                =>  $middleName,
+                        'customer_lname'                =>  $item['last_name'],
+                        'so_number'                     =>  $soNumber,
+                        'so_internal_id'                =>  $item['sales_order_no_internal_id'],
                         'purchase_date'                 =>  $item['date_of_purchase'],
                         'first_due_date'                =>  $item['first_due_date'],
                         'term'                          =>  $item['term'],
@@ -118,7 +128,7 @@ class ImportInstallments implements ShouldQueue
         if(!empty($installments)){
 
             $installments = collect($installments)
-                            ->unique('so_number')
+                            ->unique('so_internal_id')
                             ->values()
                             ->all();
 
@@ -128,8 +138,8 @@ class ImportInstallments implements ShouldQueue
                     Installment::insert($installments);
 
                     $ledgerData = [];
-                    $so_numbers = array_column($installments, 'so_number');
-                    $savedInstallments = Installment::whereIn('so_number', $so_numbers)->get(['id', 'term', 'first_due_date']);
+                    $soInternalIds = array_column($installments, 'so_internal_id');
+                    $savedInstallments = Installment::whereIn('so_internal_id', $soInternalIds)->get(['id', 'term', 'first_due_date']);
 
                     foreach($savedInstallments as $savedInstallment)
                     {
@@ -225,7 +235,7 @@ class ImportInstallments implements ShouldQueue
 
         Log::create(
             [
-                'file_name' => $this->file_name,
+                'file_name' =>  $this->file_name,
                 'info'      =>  $info
             ]
         );
