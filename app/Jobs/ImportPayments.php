@@ -42,14 +42,16 @@ class ImportPayments implements ShouldQueue
             'date',
             'document_number',
             'eligible_for_rebate',
+            'extended_rebate',
             // 'generic_collector',
             'location',
             'maximum_of_amount',
             // 'memo_main',
             // 'minimum_invoice_number_leasing',
             'minimum_sales_order_number_for_dp',
-            'name',
-            'or_number'
+            // 'name',
+            'or_number',
+            'minimum_sales_order_no_internal_id'
         ];
 
         foreach ($this->data as $item) {
@@ -75,7 +77,7 @@ class ImportPayments implements ShouldQueue
                 $isInstallmentExist = Installment::where(
                                         fn($q)
                                         =>
-                                        $q->where('so_number', $soNumber)
+                                        $q->where('so_number', $soNumber)->where('so_internal_id', $item['minimum_sales_order_no_internal_id'])
                                     )->exists();
 
                 if(!$isInstallmentExist)
@@ -103,7 +105,7 @@ class ImportPayments implements ShouldQueue
                     $installment = Installment::where(
                                         fn($q)
                                         =>
-                                        $q->where('so_number', $soNumber)
+                                        $q->where('so_number', $soNumber)->where('so_internal_id', $item['minimum_sales_order_no_internal_id'])
                                     )->first();
 
                     $location = Location::firstOrCreate(
@@ -133,6 +135,11 @@ class ImportPayments implements ShouldQueue
                             'amount'                        =>  $item["maximum_of_amount"],
                             'isrebatable'                   =>  in_array(
                                                                     strtolower(trim((string) $item['eligible_for_rebate'])),
+                                                                    ['yes', '1'],
+                                                                    true
+                                                                ),
+                            'isextended_rebate'             =>  in_array(
+                                                                    strtolower(trim((string) $item['extended_rebate'])),
                                                                     ['yes', '1'],
                                                                     true
                                                                 ),
