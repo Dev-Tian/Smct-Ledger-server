@@ -22,7 +22,7 @@ class PaymentController
         $payments = Payment::with(
                         [
                             'location'      => fn($q) =>  $q->select(['id','location_name']),
-                            'installment'   => fn($n) =>  $n->select(['id','customer_name','so_number']),
+                            'installment'   => fn($n) =>  $n->select(['id','customer_fname', 'customer_mname', 'customer_lname', 'so_number']),
                             'voidedBy'      => fn($n) =>  $n->select(['id','name']),
                             'editedBy'      => fn($n) =>  $n->select(['id','name']),
                         ]
