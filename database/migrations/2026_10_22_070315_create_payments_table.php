@@ -23,6 +23,8 @@ return new class extends Migration
             $table->string("or_number");
             $table->integer("amount");
             $table->boolean("isrebatable")->default(false);
+            $table->integer('adjustment_amount')->nullable();
+            $table->boolean('isextended_rebate')->default(false);
             $table->text("memo_description")->nullable();
             $table->string("invoice_number")->nullable();
             $table->string("generic_collector")->nullable();
