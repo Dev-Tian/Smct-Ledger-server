@@ -12,6 +12,8 @@ use Illuminate\Support\Collection;         // para sa listahan sa payments
  * Walay gi-save nga balance/penalty: i-recompute kada view sa ledger.
  * Basehan: "Ledger Corrected" workbook (Loan Ledger, Payment History, Allocation Engine).
  *
+ * Rebate: usa sa current due, ug dugang usa sa matag sunod nga due nga ma-fully paid sa parehas nga payment.
+ *
  * Order sa pag-apply sa matag payment:
  *   penalty -> interest -> principal, sugod sa pinakaunang installment nga wala pa bayri.
  */
@@ -24,7 +26,7 @@ class LedgerCalculator
      *                              total_accounts_receivable, financed_amount, monthly_principal, monthly_interest, rebate_amount
      * @param Collection $schedule  installment_ledgers rows sa maong loan (first to last):
      *                              installment_id, installment_number, due_date
-     * @param Collection $payments  payments table: id, payment_date, or_number, amount, isrebatable
+     * @param Collection $payments  payments table: id, payment_date, or_number, amount, adjustment_amount, isrebatable, extended_rebate
      *                              (sorted by payment_date, dayon id)
      * @param Carbon|null $today    petsa karon (i-pass kung mag-test; default karon nga adlaw)
      */
@@ -51,6 +53,9 @@ class LedgerCalculator
         // Rebate Amount (kung walay rebate sa loan, 0)
         $rebateAmt = (float) ($installment->rebate_amount ?? 0);
 
+        // Extended Rebate: pila ka adlaw human sa due date nga maka-rebate pa
+        $graceDays = 3;
+
         // ============================================================
         // STEP 1: Himoon ang "state" sa matag installment (sugod tanan 0)
         //         Ang installments ug due dates gikan sa gi-save nga schedule sa database
@@ -66,7 +71,8 @@ class LedgerCalculator
                 'prin_paid'   => 0.0,   // principal nga nabayran na
                 'pen_accrued' => 0.0,   // penalty nga na-accrue na gikan sa mga payments
                 'pen_paid'    => 0.0,   // penalty nga nabayran na
-                'rebate'      => 0.0,   // rebate nga na-apply na
+                'rebate'      => 0.0,   // rebate nga nagamit gyud niining installment
+                'rebate_shown' => 0.0,  // rebate nga ipakita sa column (tibuok rebate sa payment)
                 'months_late' => 0,     // bulan nga late nga na-penalty na (para dili doble ang penalty)
                 'payments'    => [],    // listahan sa payments (para sa Payment Breakdown)
             ];
@@ -79,25 +85,32 @@ class LedgerCalculator
         // ============================================================
         foreach ($payments as $p) {
             $paidAt = Carbon::parse($p->payment_date)->startOfDay();   // petsa sa payment
-            $amount = (float) $p->amount;                         // cash nga gibayad
+            // Total payment = cash nga gibayad + adjustment amount (parehas ang pag-apply sa duha)
+            $amount = (float) $p->amount + (float) ($p->adjustment_amount ?? 0);
 
             // REBATE: kung eligible, ang rebate amount isip credit (dili cash)
-            $rebateLeft = $p->isrebatable ? $rebateAmt : 0.0;
+            // EXTENDED REBATE: mo-apply ra kung isrebatable = yes; maka-rebate pa bisan late, basta dili molapas sa 3 ka adlaw
+            $extended     = $p->isrebatable && filter_var($p->extended_rebate ?? false, FILTER_VALIDATE_BOOLEAN);
+            $rebateLeft   = $p->isrebatable ? $rebateAmt : 0.0;
+            // Pinakakaraan nga due date nga maka-rebate pa: petsa sa payment (extended: minus 3 ka adlaw)
+            $rebateCutoff = $extended ? $paidAt->copy()->subDays($graceDays) : $paidAt;
             // Cash nga nahibilin: mao ra kini ang makabayad sa penalty (dili mabayran sa rebate)
             $cashLeft   = $amount;
 
             // REBATE RULE: ma-credit lang kung:
-            //  1) naay current due nga on or before pa ang due date sa petsa sa payment, ug
+            //  1) naay current due nga wala pa milapas (extended: milapas pero dili sobra sa 3 ka adlaw), ug
             //  2) mabayran ug tibuok ang tanang due hangtod sa current due:
             //     penalty = cash ra, monthly = cash + rebate
-            $rebTarget = 0;   // installment no. nga makakuha sa rebate (current due)
+            $rebTarget    = 0;     // installment no. sa current due
+            $targetUnpaid = 0.0;   // unpaid sa current due sa dili pa i-apply ang payment
             if ($rebateLeft > 0) {
-                $target = $this->rebateTarget($inst, $paidAt, $due);
+                $target = $this->rebateTarget($inst, $rebateCutoff, $due);
 
                 if ($target === null) {
                     $rebateLeft = 0.0;   // walay eligible nga current due
                 } else {
                     $rebTarget      = $target;
+                    $targetUnpaid   = max(0.0, $due - $inst[$target]['paid']);
                     $pendingMonthly = 0.0;
                     $pendingPen     = 0.0;
                     foreach ($inst as $k => $x) {
@@ -115,6 +128,10 @@ class LedgerCalculator
                 }
             }
 
+            // Tibuok rebate nga na-credit niining payment (para sa display sa column)
+            $rebateCredit = $rebateLeft;
+            $rebateShown  = false;   // kausa ra ipakita kada payment (para dili madoble)
+
             // Resulta niining payment (mapuno sa ubos)
             $row = [
                 'id'              => $p->id ?? null,
@@ -127,10 +144,8 @@ class LedgerCalculator
 
             // Sugod sa pinakaunang installment (1, 2, 3 ...)
             foreach ($inst as $n => &$i) {
-                // Rebate sa current due ra: kung milapas na ang current due, wala nay rebate
-                if ($n > $rebTarget) $rebateLeft = 0.0;
                 // Kung nahurot na ang kuwarta (cash + rebate), hunong
-                if ($cashLeft + $rebateLeft <= 0) break;
+                if (round($cashLeft + $rebateLeft, 2) <= 0) break;
 
                 // Unpaid = Monthly Installment - nabayran na (kung bayad na, 0 -> molukso ra)
                 $unpaid = max(0.0, $due - $i['paid']);
@@ -144,8 +159,17 @@ class LedgerCalculator
                 // PENALTY UNA: cash ra ang ipabayad, dili ang rebate
                 $penDue   = max(0.0, $i['pen_accrued'] - $i['pen_paid'] + $newPen);
                 $penApply = min($cashLeft, $penDue);
-                // REBATE: sa current due ra (human mabayran ang penalty, nga cash ra ang gigamit)
-                $rebAvail = ($n === $rebTarget) ? $rebateLeft : 0.0;
+                // DUGANG REBATE: kung ang payment maka-fully paid pa ug sunod nga due
+                // (human sa current due), ma-credit na sad ug usa ka rebate para ana nga installment
+                $extraCredit = 0.0;
+                if ($rebateCredit > 0 && $n > $rebTarget && $cashLeft > 0 && round($unpaid, 2) > 0
+                    && round($cashLeft - $penApply + $rebateLeft + $rebateAmt, 2) >= round($unpaid + $penDue - $penApply, 2)) {
+                    $extraCredit  = $rebateAmt;
+                    $rebateLeft  += $extraCredit;
+                }
+                // REBATE: sa current due, ug ang sobra moadto sa sunod nga installment.
+                // Sa wala pa ang current due, ang sobra ra sa rebate nga dili masulod sa current due ang magamit.
+                $rebAvail = $n >= $rebTarget ? $rebateLeft : max(0.0, $rebateLeft - $targetUnpaid);
                 // DAYON MONTHLY DUE: ang sobra nga cash human sa penalty + rebate, dili molapas sa unpaid
                 // (interest una, dayon principal; ang rebate apil sa interest-first nga pag-apply)
                 $monApply = min($unpaid, max(0.0, $cashLeft - $penApply) + $rebAvail);
@@ -165,14 +189,22 @@ class LedgerCalculator
                 // Cash nga gigamit niining installment = penalty + monthly nga dili rebate
                 $cashUsed = $penApply + ($monApply - $rebApply);
 
+                // REBATE DISPLAY: ang unang rebate ipakita sa unang installment nga migamit niini
+                $rebShow = $extraCredit;   // dugang rebate: ipakita sa installment nga nakakuha
+                if ($rebApply > 0 && !$rebateShown) {
+                    $rebShow    += $rebateCredit;
+                    $rebateShown = true;
+                }
+
                 // I-update ang state sa installment
                 $i['pen_accrued'] += $newPen;      // idugang ang bag-ong penalty
                 $i['pen_paid']    += $penApply;    // idugang ang penalty nga nabayran
                 $i['paid']        += $monApply;    // idugang ang monthly nga nabayran
                 $i['int_paid']    += $intApply;    // idugang ang interest nga nabayran
                 $i['prin_paid']   += $prinApply;   // idugang ang principal nga nabayran
-                $i['rebate']      += $rebApply;    // idugang ang rebate
-                $i['months_late']    = $monthsLateAtPayment;        // hinumdomi ang bulan nga late.
+                $i['rebate']      += $rebApply;    // idugang ang rebate nga nagamit
+                $i['rebate_shown'] += $rebShow;    // idugang ang rebate nga ipakita
+                $i['months_late']    = $monthsLateAtPayment;        // hinumdomi ang bulan nga late
 
                 // I-record sa Payment Breakdown (kung naay na-apply)
                 if ($total > 0) {
@@ -183,7 +215,8 @@ class LedgerCalculator
                         'principal' => round($prinApply, 2),      // Principal
                         'interest'  => round($intApply, 2),       // Interest
                         'penalty'   => round($penApply, 2),       // Penalty
-                        'rebate'    => round($rebApply, 2),       // Rebate
+                        'rebate'      => round($rebShow, 2),      // Rebate (display)
+                        'rebate_used' => round($rebApply, 2),     // Rebate nga nagamit gyud niining installment
                         // Detalye sa kuwenta (para sa tooltip; dili makaapekto sa resulta)
                         'unpaid_before'     => round($unpaid, 2),                              // unpaid sa dili pa mabayran
                         'months_late'       => $monthsLateAtPayment,                           // bulan nga late hangtod sa petsa sa payment
@@ -203,10 +236,9 @@ class LedgerCalculator
                 $row['penalty_paid']    += $penApply;
                 $row['monthly_applied'] += $monApply;
                 $row['rebate_applied']  += $rebApply;
-                // Ibawas ang cash nga gigamit; ang sobra nga cash moadto sa sunod nga installment
-                $cashLeft -= $cashUsed;
-                // Human ang current due, walay sobra nga rebate nga moadto sa sunod
-                if ($n === $rebTarget) $rebateLeft = 0.0;
+                // Ibawas ang cash ug rebate nga gigamit; ang sobra moadto sa sunod nga installment
+                $cashLeft   -= $cashUsed;
+                $rebateLeft -= $rebApply;
             }
             unset($i);   // tangtanga ang reference sa loop
 
@@ -275,7 +307,8 @@ class LedgerCalculator
                 'principal'      => round($mPrin, 2),              // Monthly Principal
                 'interest'       => round($mInt, 2),               // Monthly Interest
                 'penalty'        => round($penalty, 2),            // Penalty
-                'rebate'         => round($i['rebate'], 2),        // Rebate
+                'rebate'         => round($i['rebate_shown'], 2),  // Rebate (display)
+                'rebate_used'    => round($i['rebate'], 2),        // Rebate nga nagamit gyud
                 'paid'           => round($i['paid'], 2),          // Monthly Installment Paid
                 'principal_paid' => round($i['prin_paid'], 2),     // Monthly Principal Paid
                 'interest_paid'  => round($i['int_paid'], 2),      // Monthly Interest Paid
@@ -319,16 +352,17 @@ class LedgerCalculator
     }
 
     /**
-     * Installment no. sa "current due" nga makakuha sa rebate:
+     * Installment no. sa "current due" para sa rebate:
      * ang pinakaunang installment nga:
-     *   1) ang due date kay on or before sa petsa sa payment, ug
+     *   1) ang due date kay parehas o human sa cutoff, ug
      *   2) naay unpaid nga monthly (kung bayad na, laktaw).
+     * Cutoff = petsa sa payment; kung extended rebate, petsa sa payment minus 3 ka adlaw.
      * Kung walay ingon niana, null (walay rebate).
      */
-    private function rebateTarget(array $inst, Carbon $paidAt, float $due): ?int
+    private function rebateTarget(array $inst, Carbon $cutoff, float $due): ?int
     {
         foreach ($inst as $n => $x) {
-            if ($x['due_date']->gte($paidAt) && round($due - $x['paid'], 2) > 0) {
+            if ($x['due_date']->gte($cutoff) && round($due - $x['paid'], 2) > 0) {
                 return $n;
             }
         }
