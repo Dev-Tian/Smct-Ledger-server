@@ -85,6 +85,8 @@ class LedgerController extends Controller
                 'remarks'                => $p->memo_description,
                 'status'                 => $c['status'] ?? '',
                 'isrebatable'            => (bool) $p->isrebatable,
+                'isextended_rebate'      => $p->isextended_rebate,
+                'adjustment_amount'      => $p->adjustment_amount,
             ];
         })->values();
 

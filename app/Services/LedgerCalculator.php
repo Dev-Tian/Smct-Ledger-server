@@ -26,7 +26,7 @@ class LedgerCalculator
      *                              total_accounts_receivable, financed_amount, monthly_principal, monthly_interest, rebate_amount
      * @param Collection $schedule  installment_ledgers rows sa maong loan (first to last):
      *                              installment_id, installment_number, due_date
-     * @param Collection $payments  payments table: id, payment_date, or_number, amount, adjustment_amount, isrebatable, extended_rebate
+     * @param Collection $payments  payments table: id, payment_date, or_number, amount, adjustment_amount, isrebatable, isextended_rebate
      *                              (sorted by payment_date, dayon id)
      * @param Carbon|null $today    petsa karon (i-pass kung mag-test; default karon nga adlaw)
      */
@@ -90,7 +90,7 @@ class LedgerCalculator
 
             // REBATE: kung eligible, ang rebate amount isip credit (dili cash)
             // EXTENDED REBATE: mo-apply ra kung isrebatable = yes; maka-rebate pa bisan late, basta dili molapas sa 3 ka adlaw
-            $extended     = $p->isrebatable && filter_var($p->extended_rebate ?? false, FILTER_VALIDATE_BOOLEAN);
+            $extended     = $p->isrebatable && filter_var($p->isextended_rebate ?? false, FILTER_VALIDATE_BOOLEAN);
             $rebateLeft   = $p->isrebatable ? $rebateAmt : 0.0;
             // Pinakakaraan nga due date nga maka-rebate pa: petsa sa payment (extended: minus 3 ka adlaw)
             $rebateCutoff = $extended ? $paidAt->copy()->subDays($graceDays) : $paidAt;
