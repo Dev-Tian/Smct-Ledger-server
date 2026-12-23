@@ -41,13 +41,14 @@ class Installment extends Model
                     [
                         'location_id',
                         'internal_id',
-                        'customer_name',
                         'so_number',
                         'purchase_date',
                         'item',
                         'item_class'
                     ], 'LIKE', "%{$term}%"
                 )
+                ->orWhereRaw("CONCAT(customer_fname, ' ', customer_lname) LIKE ?", ["%{$term}%"])
+                ->orWhereRaw("CONCAT(customer_lname, ' ', customer_fname) LIKE ?", ["%{$term}%"])
                 ->orWhereHas('location', fn($r) => $r->whereLike('location_name', "{$term}"))
             )
         );
