@@ -57,10 +57,11 @@ class Payment extends Model
                         [
                             'document_number',
                             'or_number',
-                            'customer_name',
                             'invoice_number',
                         ], 'LIKE', "%{$term}%"
                     )
+                    ->orWhereRaw("CONCAT(customer_fname, ' ', customer_lname) LIKE ?", ["%{$term}%"])
+                    ->orWhereRaw("CONCAT(customer_lname, ' ', customer_fname) LIKE ?", ["%{$term}%"])
                 )
             )
         );
